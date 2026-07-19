@@ -108,7 +108,7 @@ google-gson = { module = "com.google.code.gson:gson", version = "2.12.1" }
 openhft-affinity = { module = "net.openhft:affinity", version = "3.27ea0" }
 openhft-chronicle-threads = { module = "net.openhft:chronicle-threads", version = "2.27ea0" }
 
-clikt = { module = "com.github.ajalt.clikt:clikt", version = "5.0.3" }
+clikt = { module = "com.github.ajalt.clikt:clikt", version = "5.1.0" }
 kotlinpoet = { module = "com.squareup:kotlinpoet", version = "2.1.0" }
 jsoup = { module = "org.jsoup:jsoup", version = "1.19.1" }
 kryo = { module = "com.esotericsoftware:kryo", version = "5.6.2" }
