@@ -116,7 +116,7 @@ zip4j = { module = "net.lingala.zip4j:zip4j", version = "2.11.5" }
 tradukisto = { module = "pl.allegro.finance:tradukisto", version = "3.5.0" }
 kaml = { module = "com.charleskorn.kaml:kaml", version = "0.74.0" }
 fastutil = { module = "it.unimi.dsi:fastutil", version = "8.5.15" }
-classgraph = { module = "io.github.classgraph:classgraph", version = "4.8.179" }
+classgraph = { module = "io.github.classgraph:classgraph", version = "4.8.184" }
 okhttp = { module = "com.squareup.okhttp3:okhttp", version = "4.12.0" }
 checker-qual = { module = "org.checkerframework:checker-qual", version = "3.49.2" }
 jctools-core = { module = "org.jctools:jctools-core", version = "4.0.5" }
