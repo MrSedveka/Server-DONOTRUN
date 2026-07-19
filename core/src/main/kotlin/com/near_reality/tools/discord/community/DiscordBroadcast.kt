@@ -1,0 +1,449 @@
+package com.near_reality.tools.discord.community
+
+import com.near_reality.tools.discord.*
+import com.near_reality.util.capitalize
+import com.zenyte.game.content.follower.Pet
+import com.zenyte.game.content.minigame.inferno.model.InfernoCompletions
+import com.zenyte.game.content.serverevent.WorldBoost
+import com.zenyte.game.content.xamphur.XamphurBoost
+import com.zenyte.game.item.Item
+import com.zenyte.game.item.ItemId
+import com.zenyte.game.util.Utils
+import com.zenyte.game.world.broadcasts.BroadcastType
+import com.zenyte.game.world.entity.npc.NPC
+import com.zenyte.game.world.entity.player.NotificationSettings
+import com.zenyte.game.world.entity.player.Player
+import com.zenyte.game.world.entity.player.SkillConstants
+import com.zenyte.game.world.entity.player.Skills
+import com.zenyte.game.world.entity.player.privilege.GameMode
+import dev.kord.common.Color
+import dev.kord.core.behavior.channel.createEmbed
+import dev.kord.core.behavior.channel.createMessage
+import dev.kord.core.entity.channel.NewsChannel
+import dev.kord.rest.builder.message.EmbedBuilder
+import dev.kord.rest.builder.message.actionRow
+import dev.kord.rest.builder.message.embed
+import kotlinx.coroutines.launch
+import mgi.types.config.items.ItemDefinitions
+import mgi.types.config.npcs.NPCDefinitions
+import java.util.*
+import kotlin.time.Duration.Companion.hours
+
+/**
+ * Sends a broadcast message to [DiscordCommunityBot.broadcastChannel].
+ *
+ * @author Stan van der Bend
+ */
+fun DiscordCommunityBot.broadcast(player: Player?, broadcastType: BroadcastType, vararg args: Any) {
+
+    if (!DiscordCommunityBot.isInitialized()) {
+        logger.info("Ignoring broadcast {} {} {} because bot is not yet initialised.", broadcastType, player, args)
+        return
+    }
+
+    scope.launch {
+        broadcastChannel.runCatching {
+            when (broadcastType) {
+                BroadcastType.RARE_DROP -> sendRareDrop(player!!, args)
+                BroadcastType.LVL_99 -> sendLvl99(player!!, args)
+                BroadcastType.MAXED -> sendMaxed(player!!)
+                BroadcastType.XP_200M -> sendXp200M(player!!, args)
+                BroadcastType.PET -> sendPet(player!!, args)
+                BroadcastType.GAMBLE_FIRECAPE -> sendTzokPet(player!!)
+                BroadcastType.HCIM_DEATH -> sendHCIMDeath(player!!, args)
+                BroadcastType.GROUP_HCIM_DEATH -> sendGroupHCIMDeath(player!!, args)
+                BroadcastType.MYSTERY_BOX_RARE_ITEM -> sendBoxLoot(player!!, args, broadcastType)
+
+                BroadcastType.INFERNO_COMPLETION -> sendInfernoCompletion(player!!)
+                BroadcastType.TREASURE_TRAILS -> sendTreasureTrailsReward(player!!, args)
+                BroadcastType.WILDERNESS_EVENT -> sendGanodermicBeast(args)
+                BroadcastType.XAMPHUR -> sendXamphur()
+                else -> logger.debug("Ignored broadcast type {}", broadcastType)
+            }
+        }.onFailure {
+            logger.error("Failed to handle {} with contents {}", broadcastType, args, it)
+        }
+    }.invokeOnCompletion {
+        if(it != null)
+            logger.error("Failed to handle {} with contents {}", broadcastType, args, it)
+    }
+}
+
+fun DiscordCommunityBot.onVotesMilestone(player: Player, votes: Int, votesTillSpawn: Int) {
+    if (!DiscordCommunityBot.isInitialized()) {
+        logger.info("Ignoring broadcast {} {} {} because bot is not yet initialised.", "VoteMilestone", player, votes)
+        return
+    }
+    scope.launch {
+        broadcastChannel.runCatching {
+            createMessage {
+                embed {
+                    title = "$votesTillSpawn votes till Xamphur spawns!"
+                    description = thanksDescription(player, "**${player.name}** claimed $votes votes.")
+                    color = Color(164, 244, 220)
+                    thumbnail {
+                        url = "http://127.0.0.1/discord/vote.png"
+                    }
+                }
+                actionRow {
+                    linkButton("http://127.0.0.1/vote") {
+                        label = "Vote here"
+                    }
+                }
+            }
+        }.onFailure {
+            logger.error("Failed to handle {} with votes {}", player.name, votes, it)
+        }
+    }.invokeOnCompletion {
+        if(it != null)
+            logger.error("Failed to handle {} with votes {}", player.name, votes, it)
+    }
+}
+
+fun DiscordCommunityBot.boostStart(worldBoost: WorldBoost) {
+    if (!DiscordCommunityBot.isInitialized()) {
+        logger.info("Ignoring broadcast {} because bot is not yet initialised.", "WorldBoost")
+        return
+    }
+    val image = getImageUrl(worldBoost)
+    val duration = worldBoost.durationHours.hours
+    scope.launch {
+        broadcastChannel.runCatching {
+            createEmbed {
+                title = "World Boost Started"
+                description = worldBoost.boostType.mssg
+                color = Color(3, 181, 80)
+                if (image != null)
+                    thumbnail { url = image }
+                field("Duration") { duration.toString() }
+            }
+        }.onFailure {
+            logger.error("Failed to handle {}", worldBoost, it)
+        }
+    }.invokeOnCompletion {
+        logger.error("Failed to handle {}", worldBoost, it)
+    }
+}
+
+
+fun DiscordCommunityBot.boostEnd(worldBoost: WorldBoost) {
+    if (!DiscordCommunityBot.isInitialized()) {
+        logger.info("Ignoring broadcast {} because bot is not yet initialised.", "BoostEnd")
+        return
+    }
+    val image = getImageUrl(worldBoost)
+    scope.launch {
+        broadcastChannel.runCatching {
+            createEmbed {
+                title = "World Boost Ended"
+                description = worldBoost.getBoostType().mssg
+                color = Color(176, 28, 35)
+                if (image != null)
+                    thumbnail { url = image }
+            }
+        }.onFailure {
+            logger.error("Failed to handle {}", worldBoost, it)
+        }
+    }.invokeOnCompletion {
+        logger.error("Failed to handle {}", worldBoost, it)
+    }
+}
+
+private fun getImageUrl(worldBoost: WorldBoost) = when (worldBoost.getBoostType()) {
+    /*XamphurBoost.EXP_BOOST_50 ->
+        World.getTemporaryAttributes()["BOOST_SKILL"]?.toString()
+            ?.toIntOrNull()
+            ?.let { skillImageUrl(formattedSkillName(it)) }*/
+    XamphurBoost.RC_RUNES_X2 ->
+        skillImageUrl(formattedSkillName(SkillConstants.RUNECRAFTING))
+
+    XamphurBoost.SLAYER_POINTS_X2,
+    XamphurBoost.BONUS_SLAYER_SUPERIOR,
+    -> skillImageUrl(formattedSkillName(SkillConstants.SLAYER))
+//    XamphurBoost.FASTER_FISHING_50PCNT ->
+//        skillImageUrl(formattedSkillName(SkillConstants.FISHING))
+
+    XamphurBoost.BONUS_BLOOD_MONEY ->
+        itemInventoryImageUrl(ItemId.BLOOD_MONEY)
+
+//    XamphurBoost.BONUS_SEEDS_MSTR_FARMER_50PCNT ->
+//        "http://127.0.0.1/discord/bonus-seeds.png"
+
+    XamphurBoost.LARRANS_KEY_DROPS_X2 ->
+        itemInventoryImageUrl(ItemId.LARRANS_KEY)
+
+//    XamphurBoost.VOTE_LOYALTY_X2 ->
+//        itemInventoryImageUrl(22561)
+
+    XamphurBoost.BRIMSTONE_KEY_DROPS_X2 ->
+        itemInventoryImageUrl(ItemId.BRIMSTONE_KEY)
+
+//    XamphurBoost.MARKS_OF_GRACE_X2 ->
+//        itemInventoryImageUrl(ItemId.MARK_OF_GRACE)
+
+    XamphurBoost.GOLDEN_NUGGETS_X2 ->
+        itemInventoryImageUrl(ItemId.GOLDEN_NUGGET)
+
+    XamphurBoost.BONUS_CLUE_LOOT ->
+        itemInventoryImageUrl(ItemId.CASKET_HARD)
+
+    XamphurBoost.BONUS_BARROWS_DR_25 ->
+        "http://127.0.0.1/discord/barrows.png"
+
+    XamphurBoost.BONUS_ZALCANO_LOOT ->
+        "http://127.0.0.1/discord/zalcano.png"
+
+//    XamphurBoost.BONUS_GAUNTLET ->
+//        "http://127.0.0.1/discord/gauntlet.png"
+
+    XamphurBoost.BONUX_COX_POINTS_25PCNT ->
+        "http://127.0.0.1/discord/cox.png"
+
+    XamphurBoost.BONUS_PET_RATES ->
+        "http://127.0.0.1/discord/pets.png"
+    else ->
+        null
+}
+private suspend fun NewsChannel.sendXamphur() = createEmbed {
+    title = "Xamphur"
+    image = "http://127.0.0.1/discord/xamphur.png"
+    color = Color(164, 244, 220)
+    description = "Xamphur has awakened from a deep slumber, " +
+            "test your skills by facing him at ::event!"
+}
+
+private suspend fun NewsChannel.sendGanodermicBeast(args: Array<out Any>) = createEmbed {
+    title = "Ganodermic Beast"
+    image = "http://127.0.0.1/discord/ganodermic-beast.png"
+    color = Color(51, 92, 129)
+    description = "The Ganodermic Beast's plan for world destruction is being put into motion!"
+    field("Location") {
+        args[0].toString().substringBeforeLast('<').substringAfter('>')
+    }
+}
+
+private suspend fun NewsChannel.sendTreasureTrailsReward(
+    player: Player,
+    args: Array<out Any>,
+) = createEmbed {
+    val id = args[0] as Int
+    val name = ItemDefinitions.getOrThrow(id).name
+    val tier = args[1] as String
+    title = "Treasure Trails Reward"
+    color = Color(196, 155, 90)
+    description = buildString {
+        append("**${player.name}** has received ")
+        if (name.contains("gloves") || name.contains("vambraces")
+            || name.contains("gauntlets") || name.contains("boots")
+            || name.contains("manacles") || name.contains("sandals")
+            || name.contains("legs")
+        )
+            append("a pair of $name")
+        else
+            append("${Utils.getAOrAn(name)} $name")
+        append(lucky(player))
+    }
+    field("Tier", true) { tier.capitalize() }
+    field("Completed", true) {
+        player.getNumericAttribute("completed $tier treasure trails").toString()
+    }
+    setItemImageThumbnail(id)
+}
+
+private suspend fun NewsChannel.sendInfernoCompletion(player: Player) = createEmbed {
+    val mode = player.gameMode
+    val completionsString = when (InfernoCompletions.getCompletions(mode)) {
+        1 -> "first"
+        2 -> "second"
+        3 -> "third"
+        else -> ""
+    }
+    title = "Inferno Completion!"
+    image = "http://127.0.0.1/discord/inferno.png"
+    color = Color(122, 62, 74)
+    description = buildString {
+        append("**${player.name}**")
+        if (!InfernoCompletions.isBroadcasted(player) && completionsString.isNotEmpty())
+            append(" is the $completionsString to complete the Inferno!")
+        else
+            append(" has completed the Inferno!")
+        append(congratulate(player))
+    }
+    field("**${player.name}**'s combat level") { player.combatLevel.toString() }
+}
+
+private suspend fun NewsChannel.sendBoxLoot(player: Player, args: Array<out Any>, broadcastType: BroadcastType) =
+    createEmbed {
+        val itemId = args[0] as Int
+        val item = Item(itemId)
+        val boxName = args[1] as String
+        title = "Rare Box Reward"
+        color = Color(254, 93, 38)
+        description =
+            luckyDescription(player, "**${player.name}** has found ${Utils.getAOrAn(item.name)} ${item.name}!")
+        field("From") {
+            buildString {
+                append(boxName)
+            }
+        }
+        setItemImageThumbnail(itemId)
+    }
+
+private suspend fun NewsChannel.sendHCIMDeath(player: Player, args: Array<out Any>) = createEmbed {
+    title = "Hardcore Ironman Death"
+    thumbnail {
+        url = "http://127.0.0.1/discord/hcim-death.png"
+    }
+    color = Color(109, 13, 13)
+    description = buildString {
+        append("**${player.name}** has died as a Hardcore ${player.appearance.gender}")
+        append(" with a skill total of ${player.skills.totalLevel}.")
+        append(pity(player))
+    }
+    val cause = args.firstOrNull()
+    addCauseOfDeathField(cause, player)
+}
+
+private suspend fun NewsChannel.sendGroupHCIMDeath(player: Player, args: Array<out Any>) = createEmbed {
+    title = "Group Hardcore Ironman Death"
+    thumbnail {
+        url = "http://127.0.0.1/discord/hcim-death.png"
+    }
+    color = Color(109, 13, 13)
+    val cause = args.getOrNull(0)
+    val remainingLives = (args.getOrNull(1) as? Int)?:0
+    val groupName = args.getOrNull(2)
+    description = buildString {
+        append("**${player.name}** has died in Hardcore group **$groupName**")
+        if (remainingLives > 0) {
+            append("The group has **$remainingLives** remaining lives!")
+        } else
+            append("The group is out of lives and has been reverted back to a regular ironman group.")
+        append(pity(player))
+    }
+    addCauseOfDeathField(cause, player)
+}
+
+private fun EmbedBuilder.addCauseOfDeathField(
+    cause: Any?,
+    player: Player
+) {
+    field("Cause of death") {
+        cause?.let {
+            when (it) {
+                is Player ->
+                    if (it == player)
+                        "Self-inflicted damage!"
+                    else
+                        "Killed by **${it.name}**!"
+
+                is NPC -> "Killed by **${it.definitions.name}**!"
+                else -> null
+            }
+        } ?: "Unknown :o"
+    }
+}
+
+private suspend fun NewsChannel.sendTzokPet(player: Player) = createEmbed {
+    title = "TzRek-Jad pet"
+    color = Color(139, 30, 63)
+    description =
+        luckyDescription(player, "**${player.name}** has received the TzRek-Jad pet by gambling their fire cape!")
+    setItemImageThumbnail(ItemId.TZREKJAD)
+}
+
+
+private suspend fun NewsChannel.sendPet(player: Player, args: Array<out Any>) = createEmbed {
+    val pet = args[0] as Pet
+    val petName = NPCDefinitions.get(pet.petId()).name
+    val petItemId = pet.itemId()
+    title = "Pet"
+    color = Color(135, 132, 114)
+    description = luckyDescription(player, "**${player.name}** has received the **$petName** pet!")
+    setItemImageThumbnail(petItemId)
+}
+
+private suspend fun NewsChannel.sendXp200M(
+    player: Player,
+    args: Array<out Any>,
+) = createEmbed {
+    val skill = args[0] as Int
+    val skillName = formattedSkillName(skill)
+    title = "200M Experience Achievement"
+    color = Color(55, 102, 109)
+    description =
+        congratulatoryDescription(player, "**${player.name}** has achieved 200m experience in **$skillName**!")
+    thumbnail {
+        url = skillImageUrl(skillName)
+    }
+    gameAndXpModeField(player)
+}
+
+private suspend fun NewsChannel.sendMaxed(player: Player) = createEmbed {
+    title = "Maxed Achievement"
+    description = congratulatoryDescription(player, "**${player.name}** has achieved level 99 in all skills!")
+    gameAndXpModeField(player)
+    setItemImageThumbnail(ItemId.MAX_CAPE)
+}
+
+private suspend fun NewsChannel.sendLvl99(player: Player, args: Array<out Any>) = createEmbed {
+    val skill = args[0] as Int
+    val skillName = formattedSkillName(skill)
+    title = "Level 99 Achievement"
+    color = Color(127, 183, 190)
+    description = congratulatoryDescription(player, "**${player.name}** has achieved level 99 in **$skillName**!")
+    thumbnail {
+        url = skillImageUrl(skillName)
+    }
+    gameAndXpModeField(player)
+}
+
+private fun skillImageUrl(skillName: String) = "http://127.0.0.1/skills/${skillName}.png"
+
+
+private suspend fun NewsChannel.sendRareDrop(player: Player, args: Array<out Any>) = createEmbed {
+    val item = args[0] as Item
+    val source = args[1] as String
+    title = "Rare Drop"
+    description =
+        luckyDescription(player, "**${player.name}** has received ${Utils.getAOrAn(item.name)} **${item.name}** drop!")
+    color = Color(163, 247, 181)
+    setItemImageThumbnail(item.id)
+    field("Source", true) {
+        buildString {
+            if (source.endsWith("Chambers of Xeric"))
+                append(
+                    "From **$source** on chest ${
+                        player.getNumericAttribute(if (source.startsWith("Challenge Mode")) "challengechambersofxeric" else "chambersofxeric")
+                              .toInt()
+                    }"
+                )
+            else {
+                if (source.startsWith("."))
+                    append("From ").append(source.substring(1))
+                else {
+                    append("From ${Utils.getAOrAn(source)} **$source**")
+                    if (NotificationSettings.isKillcountTracked(source))
+                        append(" on killcount ${player.notificationSettings.getKillcount(source) + 1}")
+                }
+            }
+        }
+    }
+}
+
+private fun EmbedBuilder.gameAndXpModeField(player: Player) {
+    field("Game mode", true) {
+        player.gameMode.name.lowercase()
+            .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
+    }
+    field("XP mode", true) { "${player.combatXPRate}/${player.skillingXPRate}" }
+}
+
+private fun formattedSkillName(skill: Int) = Skills.getSkillName(skill)
+    .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
+
+private fun EmbedBuilder.setItemImageThumbnail(itemId: Int) {
+    thumbnail {
+        url = itemInventoryImageUrl(itemId)
+    }
+}

@@ -1,0 +1,13 @@
+worlds:
+  localhost:
+    number: 69
+    host: "172.27.113.177"
+    port: 43594
+    activity: "Elysium Local Host"
+    private: false
+    visibility: DEVELOPER
+    verifyPasswords: false
+    location: UNITED_STATES_OF_AMERICA
+    logback: "logback-dev"
+    types:
+      - MEMBERS
